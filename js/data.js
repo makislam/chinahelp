@@ -100,9 +100,69 @@
       });
     });
     DB.sents = CH.uniqBy(DB.sents, s => s.zh + '|' + s.lesson);
+    buildAllChars();
     /* map toneless syllable -> hanzi (for sound drills) */
     DB.known = new Set(DB.syls.map(s => s.base));
   };
+
+  /* ---------- every character in the book (for the Characters section) ----------
+     Vocab/character-list characters come from DB.chars; characters that only show up in
+     dialogues, phrases, poems or grammar examples get pinyin + meaning from this table
+     (falling back to aligning the sentence's pinyin). */
+  const EXTRA = {
+    '黑': ['hēi', 'black'], '板': ['bǎn', 'board (黑板 blackboard)'], '同': ['tóng', 'same; together'], '议': ['yì', 'discuss; opinion'],
+    '模': ['mó', 'imitate; model'], '仿': ['fǎng', 'imitate (模仿 imitate)'], '论': ['lùn', 'discuss; theory'], '李': ['Lǐ', '(a surname); plum'],
+    '依': ['yī', 'lean on; depend on'], '山': ['shān', 'mountain; hill'], '尽': ['jìn', 'to the end; exhausted'], '黄': ['huáng', 'yellow'],
+    '河': ['hé', 'river'], '入': ['rù', 'enter'], '流': ['liú', 'flow'], '欲': ['yù', 'wish; desire'], '穷': ['qióng', 'exhaust; poor'],
+    '千': ['qiān', 'thousand'], '更': ['gèng', 'even more'], '玛': ['mǎ', '(used in names: 玛丽 Mary)'], '丽': ['lì', 'beautiful'],
+    '芳': ['fāng', 'fragrant'], '清': ['qīng', 'clear'], '楚': ['chǔ', 'clear (清楚 qīngchu)'], '武': ['wǔ', 'martial; military'],
+    '熊': ['xióng', 'bear'], '猫': ['māo', 'cat (熊猫 panda)'], '前': ['qián', 'front; before'], '减': ['jiǎn', 'subtract; minus'],
+    '乘': ['chéng', 'multiply; ride'], '班': ['bān', 'class; shift'], '非': ['fēi', 'not; wrong (非常 very)'], '结': ['jié', 'tie; knot'],
+    '婚': ['hūn', 'marriage (结婚 marry)'], '块': ['kuài', 'piece; yuan (money)'], '功': ['gōng', 'skill; merit'], '夫': ['fū', 'man (功夫 kung fu)'],
+    '孙': ['sūn', 'grandchild; (a surname)'], '钟': ['zhōng', 'clock; bell'], '市': ['shì', 'city; market'], '极': ['jí', 'extreme; pole'],
+    '拳': ['quán', 'fist; boxing (太极拳 tai chi)'], '与': ['yǔ', 'and; with'], '亲': ['qīn', 'relative; dear'], '燕': ['yàn', 'swallow (bird)'],
+    '跑': ['pǎo', 'run'], '溜': ['liū', 'slide; slip'], '朵': ['duǒ', '(measure word for flowers, clouds)'], '哟': ['yo', '(exclamation)'],
+    '世': ['shì', 'world; generation'], '端': ['duān', 'end; hold level'], '康': ['kāng', 'healthy'], '定': ['dìng', 'fix; decide'],
+    '城': ['chéng', 'city; city wall'], '求': ['qiú', 'request; seek'], '弯': ['wān', 'bend; curved'], '第': ['dì', '(ordinal prefix: 第一 first)'],
+    '次': ['cì', 'time (occurrence)'], '轻': ['qīng', 'light (not heavy)'], '接': ['jiē', 'receive; meet; pick up'],
+    '张': ['zhāng', '(a surname); measure word for flat things'], '玉': ['yù', 'jade'], '手': ['shǒu', 'hand']
+  };
+  function buildAllChars() {
+    const byZh = {};
+    DB.allChars = [];
+    const add = c => { byZh[c.zh] = c; DB.allChars.push(c); };
+    /* radicals / components from the "learn to write" lists are not characters to memorize */
+    const isComponent = c => /'|’|\s/.test(String(c.py).trim()) || /^\(?component|radical|\bside\b/i.test(c.en || '');
+    DB.chars.forEach(c => { if (Array.from(c.zh).length === 1 && CH.isHan(c.zh) && !isComponent(c)) add(Object.assign({}, c, { py: String(c.py).toLowerCase() })); });
+    DB.nums.forEach(n => {
+      const L = DB.lessons[n], sents = [];
+      /* character-list entries written with their traditional form, e.g. 页(頁) */
+      (L.chars || []).forEach(x => {
+        const z = CH.hanOnly(String(x && x.zh || '').replace(/[（(][^）)]*[）)]/g, ''));
+        if (Array.from(z).length === 1 && !byZh[z] && x.py && !isComponent(x)) add({ id: 'c:' + z, kind: 'char', zh: z, py: String(x.py).toLowerCase(), en: x.en || '', note: x.note || '', lesson: n });
+      });
+      (L.texts || []).forEach(t => (t.lines || []).forEach(l => sents.push(l)));
+      (L.phrases || []).forEach(p => sents.push(p));
+      (L.grammar || []).forEach(g => (g.examples || []).forEach(e => sents.push(e)));
+      sents.forEach(s => {
+        if (!s || !s.zh || /[_＿]{2,}/.test(s.zh)) return;
+        Array.from(CH.hanOnly(s.zh)).forEach(ch => {
+          let c = byZh[ch];
+          if (!c) {
+            const x = EXTRA[ch];
+            add(c = { id: 'c:' + ch, kind: 'char', zh: ch, py: x ? x[0].toLowerCase() : '', en: x ? x[1] : '', lesson: n, extra: true });
+          }
+          if (!c.py) { const al = CH.align(s.zh, s.py || ''); const a = al && al.find(z => z.ch === ch); if (a) c.py = a.py.toLowerCase(); }
+          if (!c.ex && CH.hanOnly(s.zh).length <= 16) c.ex = s;
+        });
+      });
+    });
+    DB.allChars.forEach(c => { if (!c.en && EXTRA[c.zh]) c.en = EXTRA[c.zh][1]; });
+    DB.allChars = DB.allChars.filter(c => c.py).sort((a, b) => a.lesson - b.lesson);
+    DB.allChars.forEach(c => { c.words = DB.words.filter(w => w.han && w.han.length > 1 && w.han.indexOf(c.zh) >= 0).slice(0, 4); });
+  }
+  /* short meaning for a character; characters without their own gloss use a word they appear in */
+  CH.charGloss = c => c.en || (c.words && c.words[0] ? 'in ' + c.words[0].zh + ' (' + c.words[0].en + ')' : (c.inWord ? 'in ' + c.inWord.zh + ' (' + c.inWord.en + ')' : ''));
 
   /* ---------- scope ---------- */
   CH.scope = Object.assign({ from: 1, to: 2, review: true }, CH.store.get('scope', {}));

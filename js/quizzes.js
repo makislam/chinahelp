@@ -740,6 +740,29 @@
   const ORDER = ['examSound', 'examTone', 'toneOfSyl', 'initialQ', 'finalQ', 'toneListen', 'toneRecall', 'toneMark', 'numToMark', 'examDict', 'dictPy', 'dictHan', 'dictSentPy', 'dictSentHan', 'examDictEn',
     'listen2han', 'listen2en', 'listenEn', 'examToEn', 'examPyEn', 'readEn', 'py2enSent', 'han2en', 'examToZh', 'enToZh', 'writeSent', 'sentPy', 'typeHan', 'typePy', 'charFromPy', 'charTypePy',
     'han2py', 'char2py', 'py2char', 'py2han', 'en2han', 'han2pySent', 'hanToPy', 'py2zhSent', 'order', 'blank', 'blankType', 'reply', 'examMeaning'];
+  /* review categories the learner can switch off. Each question type lists every skill it tests;
+     it is only asked when all of those skills are switched on (so skipping pinyin also drops "write pinyin + English"). */
+  CH.REVIEW_CATS = [
+    ['pinyin', 'Pinyin'], ['tones', 'Tones'], ['sounds', 'Initials & finals'], ['listening', 'Listening'],
+    ['meaning', 'Meaning (English ↔ Chinese)'], ['writing', 'Writing characters'], ['grammar', 'Grammar & word order']
+  ];
+  const WAY_TAGS = {
+    examMeaning: 'meaning', examTone: 'listening tones', examSound: 'listening sounds', char2py: 'pinyin', py2char: 'pinyin',
+    charTypePy: 'pinyin', charFromPy: 'writing', toneOfSyl: 'tones', han2en: 'meaning', en2han: 'meaning', listen2han: 'listening',
+    listen2en: 'listening meaning', typeHan: 'writing', dictHan: 'listening writing', initialQ: 'sounds', finalQ: 'sounds',
+    dictPy: 'listening pinyin', typePy: 'pinyin', toneListen: 'listening tones', han2py: 'pinyin', py2han: 'pinyin',
+    toneMark: 'tones', toneRecall: 'tones', numToMark: 'tones', examPyEn: 'pinyin meaning', examDictEn: 'listening pinyin meaning',
+    examDict: 'listening pinyin', examToEn: 'meaning', examToZh: 'meaning', readEn: 'meaning', listenEn: 'listening meaning',
+    enToZh: 'meaning', han2pySent: 'pinyin', py2enSent: 'pinyin meaning', py2zhSent: 'pinyin', writeSent: 'writing',
+    sentPy: 'pinyin', hanToPy: 'pinyin', dictSentPy: 'listening pinyin', dictSentHan: 'listening writing', order: 'grammar',
+    blank: 'grammar', blankType: 'grammar writing', reply: 'grammar', sandhi: 'tones', placement: 'tones',
+    soundListen: 'listening sounds', spellRule: 'pinyin'
+  };
+  CH.reviewOff = () => CH.store.get('reviewOff', []);
+  CH.setReviewOff = a => CH.store.set('reviewOff', a);
+  CH.wayOk = g => { const off = CH.reviewOff(); return !(WAY_TAGS[g] || '').split(' ').some(t => t && off.indexOf(t) >= 0); };
+  /* units that still have at least one allowed way to be asked */
+  CH.reviewUnits = () => CH.coverageUnits().filter(u => WAYS[u.kind].some(CH.wayOk));
   CH.coverageUnits = function () {
     const inFocus = x => x.lesson >= CH.scope.from && x.lesson <= CH.scope.to;
     const seen = new Set(), out = [];
@@ -761,7 +784,7 @@
     CH.coverageUnits().forEach(u => {
       const h = CH.cover.data[u.id] || {};
       /* least-used way first; ties broken at random so one quiz mixes question types */
-      const ways = shuffle(WAYS[u.kind].map(g => ({ g, c: h[g] || 0 }))).sort((a, b) => a.c - b.c);
+      const ways = shuffle(WAYS[u.kind].filter(CH.wayOk).map(g => ({ g, c: h[g] || 0 }))).sort((a, b) => a.c - b.c);
       for (const w of ways) {
         CH.want = x => keyOf(x) === u.key;
         let q = null;

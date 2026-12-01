@@ -9,6 +9,20 @@
   /* questions-per-quiz chips; changing one re-renders the current screen */
   const lenPicker = () => '<div class="row" style="flex-wrap:wrap;gap:6px;align-items:center;margin:8px 0"><small>Questions per quiz:</small>' + [10, 20, 30, 50].map(v => '<button class="chip ' + (CH.settings.n === v ? 'on' : '') + '" data-n="' + v + '">' + v + '</button>').join('') + '</div>';
   const bindLen = () => $$('[data-n]').forEach(b => b.onclick = () => { CH.settings.n = +b.dataset.n; saveSettings(); route(); });
+  /* which categories the full / mixed review includes; tapping a chip toggles it and re-renders */
+  const catPicker = () => {
+    const off = CH.reviewOff();
+    return '<div style="margin:8px 0"><small>Include in review (tap to skip):</small><div class="chips" style="margin-top:4px">' +
+      CH.REVIEW_CATS.map(c => '<button class="chip ' + (off.indexOf(c[0]) < 0 ? 'on' : '') + '" data-cat="' + c[0] + '">' + (off.indexOf(c[0]) < 0 ? '✓ ' : '') + esc(c[1]) + '</button>').join('') +
+      '</div>' + (off.length ? '<div class="hint">Skipping: ' + esc(CH.REVIEW_CATS.filter(c => off.indexOf(c[0]) >= 0).map(c => c[1]).join(', ')) + '. Questions that test a skipped category are left out.</div>' : '') + '</div>';
+  };
+  const bindCats = () => $$('[data-cat]').forEach(b => b.onclick = () => {
+    const off = CH.reviewOff(), k = b.dataset.cat, i = off.indexOf(k);
+    if (i >= 0) off.splice(i, 1);
+    else if (off.length + 1 >= CH.REVIEW_CATS.length) return toast('Keep at least one category');
+    else off.push(k);
+    CH.setReviewOff(off); route();
+  });
   const han = (z, c) => '<span class="han ' + (c || '') + '">' + esc(z) + '</span>';
   const py = p => '<span class="py">' + esc(p) + '</span>';
   const spk = (t, extra) => '<button class="spk ' + (extra || '') + '" data-say="' + esc(t) + '" aria-label="Play">🔊</button>';
@@ -33,7 +47,7 @@
       let chips = '';
       for (let i = 1; i <= n; i++) chips += '<button class="chip ' + (i >= s.from && i <= s.to ? 'on' : '') + '" data-l="' + i + '">' + i + '</button>';
       sh.innerHTML = '<div><h2>Quiz me on…</h2><p class="hint">Tap a lesson. Tap two lessons to select a range (e.g. 3 then 4). Single tap = just that lesson.</p><div class="chips" id="ch">' + chips + '</div>' +
-        '<div class="row" style="margin:12px 0"><button class="btn alt" data-p="1,2">1–2</button><button class="btn alt" data-p="3,4">3–4</button><button class="btn alt" data-p="5,6">5–6</button><button class="btn alt" data-p="1,' + n + '">All</button></div>' +
+        '<div class="row" style="margin:12px 0"><button class="btn alt" data-p="1,2">1–2</button><button class="btn alt" data-p="3,4">3–4</button><button class="btn alt" data-p="5,6">5–6</button><button class="btn alt" data-p="1,6">Final 1–6</button><button class="btn alt" data-p="1,' + n + '">All</button></div>' +
         '<label class="sw"><span>Include earlier lessons as review<br><small>Mixed in less often (foundational material)</small></span><input type="checkbox" id="rv" ' + (s.review ? 'checked' : '') + '></label>' +
         '<p><b>' + CH.scopeLabel() + '</b></p><button class="btn block" id="done">Done</button></div>';
     };
@@ -72,10 +86,11 @@
   routes.home = () => {
     const missing = [];
     for (let i = 1; i <= 14; i++) if (!CH.DB.lessons[i]) missing.push(i);
-    let h = '<div class="card"><h2>Ready to practice</h2><p>Focus: <b>' + CH.scopeLabel() + '</b></p><p class="hint">' +
+    let h = '<a class="btn block" href="#/final" style="margin-top:4px">🎓 Final exam review: Lessons 6 → 1</a>' +
+      '<div class="card"><h2>Ready to practice</h2><p>Focus: <b>' + CH.scopeLabel() + '</b></p><p class="hint">' +
       (CH.scope.from > 1 && CH.scope.review ? 'Earlier lessons appear less often as review.' : 'Change the range with the red button above.') + '</p>' +
-      '<a class="btn block" href="#/quiz/full">Full review: everything in ' + CH.scopeLabel().replace(' + review', '') + ' (' + CH.coverageUnits().length + ' questions)</a>' +
-      '<p class="hint" style="margin:2px 0 8px">Every word, character and sentence once — each new full review asks them a different way.</p>' +
+      '<a class="btn block" href="#/quiz/full">Full review: everything in ' + CH.scopeLabel().replace(' + review', '') + ' (' + CH.reviewUnits().length + ' questions)</a>' +
+      '<p class="hint" style="margin:2px 0 8px">Every word, character and sentence once — each new full review asks them a different way.</p>' + catPicker() +
       '<a class="btn block" href="#/quiz/mock2">Mock quiz: Quiz 2 format (5 sections, 28 questions)</a>' +
       '<p class="hint" style="margin:2px 0 8px">Listening, tone marks, dictation + English, English → Chinese, pinyin + English for characters. Answer <b>every part</b> of each question.</p>' +
       '<a class="btn alt block" href="#/quiz/mock">Mock quiz: Quiz 1 format (6 sections)</a>' +
@@ -84,10 +99,12 @@
     if (missing.length) h += '<div class="card hint">Lessons not loaded yet: ' + missing.join(', ') + '</div>';
     h += '<div class="grid">';
     CH.drills.forEach(c => { h += '<a class="tile" href="#/cat/' + c.id + '"><i>' + c.icon + '</i><b>' + esc(c.name) + '</b><small>' + esc(c.desc) + '</small></a>'; });
+    h += '<a class="tile" href="#/chars"><i>字</i><b>Characters</b><small>' + CH.DB.allChars.length + ' characters from the book: memorize them</small></a>' +
+      '<a class="tile" href="#/match"><i>🧩</i><b>Learn meanings</b><small>See Chinese, pick the English (with pinyin)</small></a>';
     h += '<a class="tile" href="#/oral"><i>🎤</i><b>Oral exam prep</b><small>Read aloud, role-play, answer questions</small></a>' +
       '<a class="tile" href="#/study"><i>📖</i><b>Study</b><small>Vocab, flashcards, grammar, pronunciation</small></a></div>';
     app.innerHTML = h;
-    bindLen();
+    bindLen(); bindCats();
   };
 
   routes.cat = ([id]) => {
@@ -109,6 +126,8 @@
     app.innerHTML = '<h2>Study</h2><p class="hint">' + CH.scopeLabel() + '</p><div class="grid">' +
       '<a class="tile" href="#/study/vocab"><i>📚</i><b>Vocabulary</b><small>With audio</small></a>' +
       '<a class="tile" href="#/study/flash"><i>🃏</i><b>Flashcards</b></a>' +
+      '<a class="tile" href="#/chars"><i>字</i><b>Characters</b><small>Memorize every character in the book</small></a>' +
+      '<a class="tile" href="#/match"><i>🧩</i><b>Learn meanings</b><small>Chinese → English + pinyin</small></a>' +
       '<a class="tile" href="#/study/text"><i>💬</i><b>Dialogues</b><small>Read & listen</small></a>' +
       '<a class="tile" href="#/study/grammar"><i>🧩</i><b>Grammar</b></a>' +
       '<a class="tile" href="#/study/pron"><i>🔔</i><b>Pronunciation</b><small>Initials, finals, tones</small></a></div>';
@@ -192,7 +211,7 @@
     let ids, title, n = CH.settings.n;
     if (id === 'full') { const fq = CH.makeCoverage(); if (fq.length) return runQuiz(fq, 'Full review'); }
     if (id === 'mock' || id === 'mock2') { const ex = CH.makeExam(id === 'mock' ? 'q1' : 'q2'); if (ex.length) return runQuiz(ex, id === 'mock' ? 'Mock quiz (Quiz 1 format)' : 'Mock quiz (Quiz 2 format)'); }
-    if (id === 'mix' || id === 'mock' || id === 'mock2') { ids = CH.MOCK; n = mockN(); title = 'Mixed practice'; }
+    if (id === 'mix' || id === 'mock' || id === 'mock2') { ids = CH.MOCK.filter(CH.wayOk); n = mockN(); title = 'Mixed practice'; }
     else if (id.startsWith('all:')) { const c = CH.drills.find(x => x.id === id.slice(4)); ids = c.items.filter(i => i.gen).map(i => i.gen); title = c.name; }
     else { ids = [id]; title = (CH.genIndex[id] || {}).name || id; }
     const qs = CH.makeQuiz(ids, n);
@@ -233,6 +252,7 @@
     const feedback = (q, ok, extra) => {
       CH.stats.record(q.drill, q.item && q.item.id, ok);
       if (q.unit) CH.cover.mark(q.unit, q.way);
+      if (q.onAnswer) q.onAnswer(ok);
       if (ok) score++; else missed.push(q);
       $('#fb').innerHTML = '<div class="fb ' + (ok ? 'ok' : 'bad') + '"><b>' + (ok ? '✓ Correct' : '✗ Not quite') + '</b>' + (extra || '') + '<div style="margin-top:6px">' + (q.explain || '') + '</div></div><button class="btn block" id="nx">' + (i + 1 >= qs.length ? 'See results' : 'Next') + '</button>';
       $('#nx').onclick = () => { i++; next(); };
@@ -309,7 +329,7 @@
       }
       h += '<a class="btn block" href="#/quiz/' + encodeURIComponent(location.hash.split('/').slice(2).join('/')) + '" id="again">Try again (new questions)</a><a class="btn alt block" href="#/">Home</a>';
       app.innerHTML = h;
-      $('#again').onclick = e => { e.preventDefault(); routes.quiz([location.hash.split('/').slice(2).join('/')]); };
+      $('#again').onclick = e => { e.preventDefault(); route(); };
     }
     next();
   }
@@ -496,6 +516,210 @@
       $('#nx').onclick = () => { i++; draw(); };
     };
     draw();
+  };
+
+  /* ---------- characters: memorize every character in the book ----------
+     Leitner boxes kept per character: { b: box, d: due time }. Box 0 = still learning,
+     each "Good" moves it up a box and pushes the next review further out. */
+  const MEM = { data: CH.store.get('charMem', {}), save() { CH.store.set('charMem', this.data); } };
+  const DAY = 864e5, GAPS = [0, 10 * 6e4, DAY, 3 * DAY, 7 * DAY, 21 * DAY, 60 * DAY];
+  const MASTER = 4; /* box 4+ = remembered over several days */
+  const memOf = c => MEM.data[c.zh];
+  const memState = c => { const m = memOf(c); return !m ? 'new' : m.b >= MASTER ? 'known' : 'learn'; };
+  const memGrade = (c, g) => { /* g: 0 again, 1 good, 2 easy */
+    const m = memOf(c) || { b: 0, d: 0 };
+    m.b = g === 0 ? 0 : Math.min(GAPS.length - 1, m.b + g);
+    m.d = Date.now() + (g === 0 ? 0 : GAPS[m.b]);
+    MEM.data[c.zh] = m; MEM.save();
+  };
+  /* which characters: the focus lessons, everything up to them, or the whole book */
+  const charSetOpt = () => CH.store.get('charSet', 'range');
+  const charSet = () => {
+    const o = charSetOpt(), s = CH.scope;
+    return CH.DB.allChars.filter(c => o === 'book' ? true : o === 'upto' ? c.lesson <= s.to : c.lesson >= s.from && c.lesson <= s.to);
+  };
+  const charSetLabel = () => ({ range: CH.scopeLabel().replace(' + review', ''), upto: 'Lessons 1–' + CH.scope.to, book: 'Whole book (1–' + CH.DB.max + ')' })[charSetOpt()];
+  const charCard = (c, big) => '<div>' + han(c.zh, big || 'xxl') + '</div><div class="py xl">' + esc(c.py) + '</div><div style="font-size:1.1rem">' + esc(CH.charGloss(c)) + '</div>' +
+    (c.note && !/strokes?$/i.test(c.note) ? '<div class="hint">' + esc(c.note) + '</div>' : '') +
+    (c.words && c.words.length ? '<div class="cwords">' + c.words.map(w => '<div>' + spk(w.zh) + ' ' + han(w.zh, 'md') + ' ' + py(w.py) + ' <small>' + esc(w.en) + '</small></div>').join('') + '</div>' :
+      c.ex ? '<div class="cwords"><div>' + spk(c.ex.zh) + ' ' + han(c.ex.zh, 'md') + '<br><small>' + esc(c.ex.en || '') + '</small></div></div>' : '') +
+    '<div class="hint">First seen: Lesson ' + c.lesson + '</div>';
+
+  routes.chars = ([sub]) => {
+    if (sub === 'learn' || sub === 'more') return charLearn(sub === 'more');
+    if (sub === 'browse') return charBrowse();
+    if (sub === 'quiz') return charQuiz();
+    const set = charSet(), now = Date.now();
+    const cnt = { new: 0, learn: 0, known: 0 }; set.forEach(c => cnt[memState(c)]++);
+    const due = set.filter(c => { const m = memOf(c); return m && m.d <= now; }).length;
+    const pct = set.length ? Math.round(cnt.known / set.length * 100) : 0;
+    app.innerHTML = '<h2>字 Characters</h2><p class="hint">Every character that appears in the textbook (vocabulary, dialogues, phrases, grammar examples): ' + CH.DB.allChars.length + ' in total.</p>' +
+      '<div class="chips" style="margin:8px 0">' + [['range', 'Lesson range'], ['upto', 'Up to lesson ' + CH.scope.to], ['book', 'Whole book']].map(o => '<button class="chip ' + (charSetOpt() === o[0] ? 'on' : '') + '" data-cs="' + o[0] + '">' + o[1] + '</button>').join('') + '</div>' +
+      '<div class="card"><b>' + esc(charSetLabel()) + '</b> · ' + set.length + ' characters<div class="bar" style="margin:10px 0"><div style="width:' + pct + '%;background:var(--ok)"></div></div>' +
+      '<div class="cstats"><span><b>' + cnt.known + '</b><small>memorized</small></span><span><b>' + cnt.learn + '</b><small>learning</small></span><span><b>' + cnt.new + '</b><small>not seen</small></span><span><b>' + due + '</b><small>due now</small></span></div></div>' +
+      '<a class="btn block" href="#/chars/learn">Memorize: ' + (due ? due + ' due' + (cnt.new ? ' + new' : '') : cnt.new ? 'learn new characters' : 'all caught up') + '</a>' +
+      '<p class="hint" style="margin:2px 0 8px">Flashcards with spaced repetition: see the character, recall its pinyin and meaning, then flip. Ones you miss come back sooner.</p>' +
+      '<a class="btn alt block" href="#/chars/more">Drill anyway (weakest first)</a>' +
+      '<a class="btn alt block" href="#/match/chars">Learn meanings: character → English</a>' +
+      '<a class="btn alt block" href="#/chars/quiz">Quick quiz (' + CH.settings.n + ' questions)</a>' +
+      '<a class="btn alt block" href="#/chars/browse">Browse all characters</a>' +
+      '<label class="sw"><span>Flashcard direction<br><small>' + (CH.store.get('charRev', false) ? 'Meaning → character (harder)' : 'Character → pinyin + meaning') + '</small></span><input type="checkbox" id="crev" ' + (CH.store.get('charRev', false) ? 'checked' : '') + '></label>' +
+      '<button class="btn alt" id="creset" style="margin-top:8px">Reset character progress</button>';
+    $$('[data-cs]').forEach(b => b.onclick = () => { CH.store.set('charSet', b.dataset.cs); routes.chars([]); });
+    $('#crev').onchange = e => { CH.store.set('charRev', e.target.checked); routes.chars([]); };
+    $('#creset').onclick = () => { if (confirm('Forget which characters you have memorized?')) { MEM.data = {}; MEM.save(); routes.chars([]); } };
+  };
+
+  function charLearn(anyway) {
+    const set = charSet(), now = Date.now(), rev = CH.store.get('charRev', false);
+    const SIZE = CH.settings.n, NEW = 10;
+    let deck;
+    if (anyway) {
+      /* weakest first: lowest box, then random */
+      deck = CH.shuffle(set).sort((a, b) => ((memOf(a) || { b: -1 }).b) - ((memOf(b) || { b: -1 }).b)).slice(0, SIZE);
+    } else {
+      const due = set.filter(c => { const m = memOf(c); return m && m.d <= now; }).sort((a, b) => memOf(a).d - memOf(b).d);
+      const fresh = set.filter(c => !memOf(c)).slice(0, Math.max(0, Math.min(NEW, SIZE - due.length)));
+      deck = due.slice(0, SIZE).concat(fresh);
+    }
+    if (!deck.length) {
+      app.innerHTML = '<div class="card q"><h2>All caught up 🎉</h2><p>Nothing is due in ' + esc(charSetLabel()) + '. Come back later, widen the set, or drill anyway.</p></div><a class="btn block" href="#/chars/more">Drill anyway</a><a class="btn alt block" href="#/chars">Back</a>';
+      return;
+    }
+    const total = deck.length; let done = 0, side = 0, right = 0;
+    const draw = () => {
+      const c = deck[0];
+      if (!c) { app.innerHTML = '<div class="card q"><h2>Session done</h2><p>' + right + ' / ' + total + ' remembered first try.</p></div><a class="btn block" href="#/chars/learn" id="again">Next session</a><a class="btn alt block" href="#/chars">Back</a>'; $('#again').onclick = e => { e.preventDefault(); charLearn(false); }; return; }
+      const isNew = !memOf(c);
+      const front = rev ? '<div class="py xl">' + esc(c.py) + '</div><div style="font-size:1.2rem">' + esc(CH.charGloss(c).replace(new RegExp(c.zh, 'g'), '＿')) + '</div><div class="hint">Picture (or write) the character, then tap</div>'
+        : '<div>' + han(c.zh, 'xxl') + '</div><div class="hint">Say the pinyin and meaning, then tap</div>';
+      app.innerHTML = '<div class="row sp"><b>Memorize · ' + esc(charSetLabel()) + '</b><small>' + done + ' / ' + total + '</small></div><div class="bar"><div style="width:' + (done / total * 100) + '%"></div></div>' +
+        (isNew ? '<div class="hint">New character</div>' : '') +
+        '<div class="card flip" id="fc">' + (side ? charCard(c) : front) + '</div>' +
+        (side ? '<div class="row" style="justify-content:center;gap:8px">' + spk(c.zh, 'big') + '<button class="btn alt" id="so">✍️ Stroke order</button></div><div id="hw" style="display:flex;justify-content:center"></div>' +
+          '<div class="grid3"><button class="btn alt" id="g0">Again</button><button class="btn" id="g1">Good</button><button class="btn alt" id="g2">Easy</button></div>' +
+          '<p class="hint" style="text-align:center">Again = didn\'t know it · Good = got it · Easy = knew it instantly</p>'
+          : '<button class="btn block" id="flip">Show answer</button>');
+      if (!side) { $('#fc').onclick = $('#flip').onclick = () => { side = 1; say(c.zh); draw(); }; return; }
+      $('#so').onclick = () => loadHW().then(() => { $('#hw').innerHTML = ''; HanziWriter.create('hw', c.zh, { width: 180, height: 180, padding: 5, strokeAnimationSpeed: 1.2, delayBetweenStrokes: 220 }).animateCharacter(); $('#so').hidden = true; }).catch(() => toast('Stroke data needs internet'));
+      const grade = g => {
+        if (!c._missed && g > 0) right++;
+        CH.stats.record('charMem', c.id, g > 0);
+        memGrade(c, g);
+        deck.shift(); side = 0;
+        if (g === 0) { c._missed = true; deck.splice(Math.min(3, deck.length), 0, c); } else { delete c._missed; done++; }
+        draw();
+      };
+      $('#g0').onclick = () => grade(0); $('#g1').onclick = () => grade(1); $('#g2').onclick = () => grade(2);
+    };
+    draw();
+  }
+
+  function charBrowse() {
+    const set = charSet();
+    let h = '<h2>All characters</h2><p class="hint">' + esc(charSetLabel()) + ' · ' + set.length + ' characters. <span class="cdot known"></span> memorized <span class="cdot learn"></span> learning <span class="cdot"></span> not seen. Tap one for details.</p>';
+    CH.DB.nums.forEach(n => {
+      const cs = set.filter(c => c.lesson === n); if (!cs.length) return;
+      h += '<h3>Lesson ' + n + ' <small>' + esc(CH.lessonTitle(n)) + ' · ' + cs.length + '</small></h3><div class="cgrid">' + cs.map(c => '<button class="cg ' + memState(c) + '" data-c="' + esc(c.zh) + '"><span class="han">' + esc(c.zh) + '</span><small>' + esc(c.py) + '</small></button>').join('') + '</div>';
+    });
+    app.innerHTML = h;
+    $$('[data-c]').forEach(b => b.onclick = () => {
+      const c = CH.DB.allChars.find(x => x.zh === b.dataset.c);
+      const sh = $('#sheet'); sh.hidden = false;
+      sh.innerHTML = '<div class="q">' + charCard(c) + '<div class="row" style="justify-content:center;margin-top:8px">' + spk(c.zh, 'big') + '</div><button class="btn block" id="cl">Close</button></div>';
+      say(c.zh);
+      sh.onclick = e => { if (e.target === sh || e.target.id === 'cl') sh.hidden = true; };
+    });
+  }
+
+  function charQuiz() {
+    const set = charSet();
+    if (set.length < 4) { app.innerHTML = '<div class="card">Not enough characters in this set. Widen the range.</div>'; return; }
+    /* weakest characters most likely to be picked */
+    const w = c => { const m = memOf(c); return (m ? Math.max(0.3, 1.5 - m.b * 0.25) : 1) * CH.stats.weight(c.id); };
+    const picks = CH.wsample(set, w, Math.min(CH.settings.n, set.length));
+    const others = c => CH.shuffle(set.filter(x => x.zh !== c.zh));
+    const mk = (c, title, prompt, cls, wrongs, show, speak) => ({
+      id: 'cq:' + c.id, drill: 'charQuiz', title, prompt, cls, type: 'mc', speak, item: c,
+      choices: CH.shuffle([{ html: show(c), ok: true }].concat(wrongs.slice(0, 3).map(o => ({ html: show(o), ok: false })))),
+      explain: han(c.zh, 'lg') + ' ' + py(c.py) + ' — ' + esc(CH.charGloss(c)),
+      onAnswer: ok => { if (!ok) memGrade(c, 0); }
+    });
+    const qs = picks.map((c, k) => {
+      const t = k % 3, os = others(c);
+      if (t === 0) return mk(c, 'Which pinyin is this character?', '<div class="big">' + han(c.zh, 'xxl') + '</div>', 'pychoice', CH.uniqBy(os, o => o.py).filter(o => o.py !== c.py), o => esc(o.py), null);
+      if (t === 1) return mk(c, 'What does this character mean?', '<div class="big">' + han(c.zh, 'xxl') + '</div>', '', CH.uniqBy(os, o => CH.charGloss(o)).filter(o => CH.charGloss(o) !== CH.charGloss(c)), o => esc(CH.charGloss(o)), null);
+      return mk(c, 'Which character is it?', '<div class="py xl">' + esc(c.py) + '</div><div class="hint">' + esc(CH.charGloss(c).replace(new RegExp(c.zh, 'g'), '＿')) + '</div>', 'hanchoice', os, o => han(o.zh, 'lg'), null);
+    });
+    runQuiz(qs, 'Characters quiz');
+  }
+
+  /* ---------- learn meanings: see Chinese, pick the English meaning (each choice shows its pinyin) ---------- */
+  routes.match = ([m, go]) => {
+    const mode = m === 'words' || m === 'chars' ? m : CH.store.get('matchMode', 'chars');
+    CH.store.set('matchMode', mode);
+    let pool = mode === 'chars'
+      /* skip characters whose only meaning is borrowed from a word or a name (陆 → "in 陆雨平 (name of…)") */
+      ? charSet().filter(c => !/^in |name of|used in names/i.test(CH.charGloss(c))).map(c => ({ id: c.id, zh: c.zh, py: c.py, en: CH.charGloss(c).replace(new RegExp(c.zh, 'g'), '＿') }))
+      : CH.DB.words.filter(w => w.lesson >= CH.scope.from && w.lesson <= CH.scope.to && w.en).map(w => ({ id: w.id, zh: w.zh, py: w.py, en: w.en }));
+    pool = CH.uniqBy(CH.uniqBy(pool.filter(p => p.en), p => p.en), p => p.zh);
+    const label = mode === 'chars' ? charSetLabel() : CH.scopeLabel().replace(' + review', '');
+    if (go !== 'go' || pool.length < 4) {
+      app.innerHTML = '<h2>🧩 Learn meanings</h2><p class="hint">You see a Chinese ' + (mode === 'chars' ? 'character' : 'word') + ' and tap 🔊 to hear it. Pick its English meaning; each answer also shows its pinyin.</p>' +
+        '<div class="chips" style="margin:8px 0"><button class="chip ' + (mode === 'chars' ? 'on' : '') + '" data-mm="chars">Characters</button><button class="chip ' + (mode === 'words' ? 'on' : '') + '" data-mm="words">Vocab words</button></div>' +
+        '<div class="card"><b>' + esc(label) + '</b> · ' + pool.length + ' ' + (mode === 'chars' ? 'characters' : 'words') + '</div>' +
+        (pool.length < 4 ? '<div class="card">Not enough items in this range. Widen the lesson range.</div>' : '<a class="btn block" href="#/match/' + mode + '/go">Start (' + Math.min(CH.settings.n, pool.length) + ' questions)</a>' + lenPicker());
+      $$('[data-mm]').forEach(b => b.onclick = () => { location.hash = '#/match/' + b.dataset.mm; });
+      bindLen();
+      return;
+    }
+    const picks = CH.wsample(pool, p => CH.stats.weight(p.id), Math.min(CH.settings.n, pool.length));
+    const opt = p => '<span class="py">' + esc(p.py) + '</span><br>' + esc(p.en);
+    const qs = picks.map(p => {
+      const wrong = CH.shuffle(pool.filter(o => o.zh !== p.zh && o.en !== p.en && o.py !== p.py)).slice(0, 3);
+      return {
+        id: 'lm:' + p.id, drill: 'learnMeaning', title: 'What does it mean?', type: 'mc', speak: p.zh, item: p,
+        prompt: '<div class="big">' + han(p.zh, 'xxl') + '</div>',
+        choices: CH.shuffle([{ html: opt(p), ok: true }].concat(wrong.map(o => ({ html: opt(o), ok: false })))),
+        explain: han(p.zh, 'lg') + ' ' + py(p.py) + ' — ' + esc(p.en),
+        onAnswer: () => say(p.zh)
+      };
+    });
+    runQuiz(qs, 'Learn meanings · ' + label);
+  };
+
+  /* ---------- final exam review: Lessons 1–6, worked through from 6 back to 1 ---------- */
+  const FINAL_TO = 6;
+  /* coverage units for a lesson range, without disturbing the user's scope */
+  const unitsFor = (from, to) => { const keep = Object.assign({}, CH.scope); CH.scope.from = from; CH.scope.to = to; try { return CH.coverageUnits(); } finally { Object.assign(CH.scope, keep); } };
+  const doneOf = us => us.filter(u => CH.cover.data[u.id]).length;
+  routes.final = () => {
+    const all = unitsFor(1, FINAL_TO), done = doneOf(all);
+    const askable = (() => { const keep = Object.assign({}, CH.scope); CH.scope.from = 1; CH.scope.to = FINAL_TO; try { return CH.reviewUnits().length; } finally { Object.assign(CH.scope, keep); } })();
+    const chars = CH.DB.allChars.filter(c => c.lesson <= FINAL_TO), known = chars.filter(c => memState(c) === 'known').length;
+    let h = '<h2>🎓 Final exam review</h2><p class="hint">Lessons 1–' + FINAL_TO + '. Work through one lesson at a time, starting with Lesson ' + FINAL_TO + ' and going back to Lesson 1, then do the mixed review.</p>' +
+      '<div class="card"><b>Overall</b><div class="hint">Questions answered at least once: ' + done + ' / ' + all.length + ' · Characters memorized: ' + known + ' / ' + chars.length + '</div><div class="bar"><div style="width:' + (all.length ? done / all.length * 100 : 0) + '%;background:var(--ok)"></div></div>' +
+      '<button class="btn block" data-go="1,' + FINAL_TO + ',full">Mixed review: everything in Lessons 1–' + FINAL_TO + ' (' + askable + ' questions)</button>' + catPicker() +
+      '<button class="btn alt block" data-go="1,' + FINAL_TO + ',mock2">Mock quiz (Quiz 2 format) for Lessons 1–' + FINAL_TO + '</button>' +
+      '<button class="btn alt block" data-go="1,' + FINAL_TO + ',chars">Memorize all ' + chars.length + ' characters from Lessons 1–' + FINAL_TO + '</button>' +
+      '<button class="btn alt block" data-go="1,' + FINAL_TO + ',match">Learn meanings for Lessons 1–' + FINAL_TO + '</button></div>' +
+      '<h3>One lesson at a time</h3>';
+    for (let n = FINAL_TO; n >= 1; n--) {
+      if (!CH.DB.lessons[n]) continue;
+      const us = unitsFor(n, n), d = doneOf(us), cs = CH.DB.allChars.filter(c => c.lesson === n), ck = cs.filter(c => memState(c) === 'known').length;
+      h += '<div class="card"><div class="row sp"><b>Lesson ' + n + ' <small>' + esc(CH.lessonTitle(n)) + '</small></b>' + (us.length && d >= us.length ? '<span style="color:var(--ok)">✓</span>' : '') + '</div>' +
+        '<div class="bar"><div style="width:' + (us.length ? d / us.length * 100 : 0) + '%;background:var(--ok)"></div></div><small>' + d + ' / ' + us.length + ' questions · ' + ck + ' / ' + cs.length + ' characters memorized</small>' +
+        '<div class="grid" style="margin-top:8px"><button class="btn" data-go="' + n + ',' + n + ',full">Full review</button><button class="btn alt" data-go="' + n + ',' + n + ',chars">Characters</button></div></div>';
+    }
+    app.innerHTML = h;
+    bindCats();
+    /* each button switches the lesson range (no extra review mixed in) and opens the activity */
+    $$('[data-go]').forEach(b => b.onclick = () => {
+      const [f, t, what] = b.dataset.go.split(',');
+      CH.setScope({ from: +f, to: +t, review: false });
+      if (what === 'chars' || what === 'match') CH.store.set('charSet', 'range');
+      location.hash = what === 'chars' ? '#/chars/learn' : what === 'match' ? '#/match' : '#/quiz/' + what;
+    });
   };
 
   /* ---------- progress / settings ---------- */
